@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>지균풍·경도풍·지상풍 시뮬레이터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 차분한 과학 수업 도구, 군더더기 없는 일기도 감각
+   IDEA: 기상청 지상 일기도 위에 공기 덩어리 하나를 띄운다
+   PICTURE: 직선/곡선 등압선 지도 + 힘 벡터 다이어그램이 실시간으로 평형을 찾아감
+   COLOUR and TYPE: 종이 흰색/밤 남색 바탕, 등압선 먹색, 힘마다 고정색 / Noto Sans KR
+   LAYOUT: 지도 왼쪽 크게, 오른쪽 힘 다이어그램과 수치, 지도 아래 조절판, 아래 설명 */
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfaf6,#0e1622);--panel:light-dark(#ffffff,#152131);--ink:light-dark(#18202b,#e8edf3);--mute:light-dark(#5b6573,#9aa8b8);
+--line:light-dark(#d9dde3,#2a3a4f);--iso:light-dark(#33465e,#9fb6d1);--low:light-dark(#e7f0fb,#13253c);--high:light-dark(#fbefe6,#2a1d18);
+--pgf:light-dark(#d62839,#ff6b78);--cor:light-dark(#1d5fd1,#6aa6ff);--fr:light-dark(#e07a00,#ffab40);--wind:light-dark(#0f8a5f,#3ddc97);--vg:light-dark(#7a8696,#8b9bb0);--net:light-dark(#6b2fb3,#c49bff);--cen:light-dark(#b0279b,#f07ad8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,40px) max(4vw,16px)}
+header.band{padding-bottom:8px}
+h1{font-size:clamp(26px,3.6vw,40px);line-height:1.1;margin:0 0 6px;font-weight:800;text-wrap:balance}
+header p{margin:0;color:var(--mute);max-width:72ch}
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px;max-width:1360px;padding-top:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.fig{position:relative;min-height:340px}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.map{grid-column:1;grid-row:1;min-height:480px;overflow:hidden;position:relative}
+.side{grid-column:2;grid-row:1/3;display:flex;flex-direction:column;gap:16px}
+.dia{min-height:440px}
+.dtog{position:absolute;top:8px;right:12px;z-index:1;display:flex;gap:6px}.dtog button{min-height:36px;padding:4px 10px;font-size:13px}
+.ctrl{grid-column:1;grid-row:2;padding:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
+.wide{grid-column:1/-1}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute);padding:10px 14px;border-top:1px solid var(--line);background:var(--panel)}
+.legend i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.sl label{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:15px}
+.sl output{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mute)}
+.sl small{display:block;color:var(--mute);font-size:13px}
+.ends{display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+input[type=range]{width:100%;height:44px;accent-color:var(--wind);margin:0}
+.row{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row span{font-size:14px;color:var(--mute);margin-right:4px}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--iso)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--cor);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.main{background:var(--wind);color:#fff;border-color:var(--wind);font-weight:700}
+.chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--wind)}
+.read{padding:14px 16px}
+.read h2,.dia-h{font-size:16px;margin:0 0 8px}
+.dia-h{position:absolute;top:12px;left:16px;z-index:1}
+dl{display:grid;grid-template-columns:auto auto;gap:4px 12px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
+.status{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:14px}
+.status.warn{background:light-dark(#fdecee,#3a1a20)}
+.formula{margin-top:10px;font-size:14px;color:var(--mute)}
+.formula b{color:var(--ink);font-weight:600}
+.explain{max-width:1360px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding-top:4px}
+.explain h3{margin:0 0 6px;font-size:17px}
+.explain p{margin:0;font-size:15px;color:var(--mute)}
+.explain .card{padding:16px 18px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.map,.ctrl,.side{grid-column:1;grid-row:auto}.explain{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.ctrl{grid-template-columns:minmax(0,1fr)}.map{min-height:400px}}
+</style>
+</head>
+<body>
+<header class="band">
+<h1>등압선의 모양과 마찰이 바람을 바꾼다</h1>
+<p>등압선을 직선으로 두면 지균풍과 지상풍을, 곡선으로 휘면 경도풍을 볼 수 있습니다. 곡률·마찰계수·등압선 간격·위도를 바꾸며 기압경도력·전향력·원심력·마찰력이 어떻게 평형을 이루는지 관찰해 보세요.</p>
+</header>
+
+<main class="band grid">
+<section class="card map" aria-label="등압선 지도">
+  <div class="fig" style="position:absolute;inset:0 0 46px 0"><canvas id="map"></canvas></div>
+  <div class="legend" style="position:absolute;left:0;right:0;bottom:0">
+    <span><i style="background:var(--pgf)"></i>기압경도력</span>
+    <span><i style="background:var(--cor)"></i>전향력</span>
+    <span><i style="background:var(--cen)"></i>원심력</span>
+    <span><i style="background:var(--fr)"></i>마찰력</span>
+    <span><i style="background:var(--wind)"></i>바람(V)</span>
+    <span><i style="background:var(--vg)"></i>지균풍(Vg, 점선)</span>
+  </div>
+</section>
+
+<section class="card ctrl" aria-label="조절판">
+  <div class="sl wide">
+    <label for="c">등압선 곡률 <output id="co"></output></label>
+    <input id="c" type="range" min="-1" max="1" step="0.05" value="0">
+    <div class="ends"><span>← 고기압성 (곡률 큼)</span><span>직선</span><span>저기압성 (곡률 큼) →</span></div>
+  </div>
+  <div class="row"><span>등압선 모양</span>
+    <button data-c="-0.25">고기압</button>
+    <button data-c="0">직선</button>
+    <button data-c="0.5">저기압</button>
+  </div>
+  <div class="sl">
+    <label for="k">마찰계수 k <output id="ko"></output></label>
+    <input id="k" type="range" min="0" max="2.5" step="0.05" value="0.6">
+    <small id="kr"></small>
+  </div>
+  <div class="sl">
+    <label for="d">등압선 간격 (4 hPa마다) <output id="do"></output></label>
+    <input id="d" type="range" min="150" max="600" step="10" value="300">
+    <small>간격이 좁을수록 기압경도력이 커집니다</small>
+  </div>
+  <div class="sl">
+    <label for="lat">위도 <output id="lato"></output></label>
+    <input id="lat" type="range" min="25" max="80" step="1" value="40">
+    <small id="fo"></small>
+  </div>
+  <div class="sl">
+    <label for="sp">시뮬레이션 속도 <output id="spo"></output></label>
+    <input id="sp" type="range" min="1" max="20" step="1" value="5">
+    <small>화면 1프레임당 흐르는 실제 시간</small>
+  </div>
+  <div class="row"><span>지표 상태</span>
+    <button data-r="0">상층 (마찰 없음)</button>
+    <button data-r="0.3">해양</button>
+    <button data-r="0.75">평야</button>
+    <button data-r="1.4">산지·도시</button>
+  </div>
+  <div class="row"><span>반구</span>
+    <button id="nh" class="on">북반구</button>
+    <button id="sh">남반구</button>
+    <label class="chk"><input id="tr" type="checkbox" checked>흐름 입자</label>
+    <label class="chk"><input id="tl" type="checkbox" checked>이동 경로</label>
+  </div>
+  <div class="row">
+    <button class="main" id="rest">정지 상태에서 출발</button>
+    <button id="eqb">평형 상태로 맞추기</button>
+    <button id="pp">일시정지</button>
+  </div>
+</section>
+
+<aside class="side">
+  <div class="card fig dia"><h2 class="dia-h">공기 덩어리에 작용하는 힘</h2><div class="dtog"><button id="dm-eq" class="on">평형 상태</button><button id="dm-now">현재 공기 덩어리</button></div><canvas id="dia"></canvas></div>
+  <div class="card read">
+    <h2>수치</h2>
+    <dl>
+      <dt>등압선 모양</dt><dd id="r-sh"></dd>
+      <dt>기압경도력</dt><dd id="r-g"></dd>
+      <dt>지균풍 속도 Vg</dt><dd id="r-vg"></dd>
+      <dt>평형 풍속 V</dt><dd id="r-ve"></dd>
+      <dt>V / Vg</dt><dd id="r-ra"></dd>
+      <dt>평형 원심력</dt><dd id="r-ce"></dd>
+      <dt>평형 경도각 α</dt><dd id="r-ae"></dd>
+      <dt>현재 풍속</dt><dd id="r-v"></dd>
+      <dt>현재 경도각</dt><dd id="r-a"></dd>
+      <dt>경과 시간</dt><dd id="r-t"></dd>
+    </dl>
+    <div class="status" id="st"></div>
+    <div class="formula" id="fm"></div>
+  </div>
+</aside>
+</main>
+
+<section class="band explain">
+  <div class="card"><h3>지균풍 (직선 등압선, k = 0)</h3><p>마찰이 없으면 기압경도력과 전향력 두 힘만 평형을 이룹니다. 전향력은 바람 방향의 직각으로 작용하므로 바람은 등압선과 나란히 붑니다. 북반구에서는 저기압을 왼쪽에 두고 붑니다.</p></div>
+  <div class="card"><h3>경도풍 (곡선 등압선, k = 0)</h3><p>곡선을 따라 돌면 원심력이 중심 바깥쪽으로 작용합니다. 저기압에서는 기압경도력 = 전향력 + 원심력이라 전향력이 작아도 되므로 V &lt; Vg(아지균풍), 고기압에서는 전향력 = 기압경도력 + 원심력이라 V &gt; Vg(초지균풍)입니다. 고기압 중심 부근은 기압경도력이 f²R/4보다 크면 평형이 불가능해 기압경도가 약할 수밖에 없습니다.</p></div>
+  <div class="card"><h3>지상풍 (k &gt; 0)</h3><p>마찰력은 바람 반대 방향으로 작용해 풍속을 줄이고, 풍속에 비례하는 전향력(과 원심력)도 약해집니다. 그래서 바람이 저기압 쪽으로 각 α만큼 비스듬히 붑니다. 곡선 등압선에서는 저기압 중심으로 불어 들어가고(수렴), 고기압 바깥으로 불어 나갑니다(발산).</p></div>
+  <div class="card"><h3>정지 상태에서 출발</h3><p>처음엔 기압경도력 방향으로 움직이다가 전향력에 의해 오른쪽(남반구는 왼쪽)으로 휩니다. 마찰이 없으면 평형 바람 주변을 관성 진동하며 맴돌고, 마찰이 있으면 진동이 줄어들며 평형 바람에 수렴합니다.</p></div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const OM=7.292e-5,RHO=1.2,DP=400;
+const S={k:0.6e-4,d:300,lat:40,hemi:1,c:0,spm:5,tr:true,tl:true,dm:'eq',start:'rest',vw:2000,run:!matchMedia('(prefers-reduced-motion: reduce)').matches};
+const P={x:0,y:0,u:0,v:0,t:0};
+let trail=[],tracers=[],mapH=1000;
+const fcor=()=>2*OM*Math.sin(S.lat*Math.PI/180);
+const Gf=()=>DP/(RHO*S.d*1000);
+const curv=()=>Math.abs(S.c)<1e-3?0:Math.sign(S.c);
+const Rc=()=>300/Math.abs(S.c);
+function center(){const m=curv();return{x:S.vw/2,y:mapH/2+m*Math.max(0,Rc()-mapH*0.42)}}
+function anchor(){const m=curv();if(!m)return{x:S.vw*0.28,y:mapH*0.35};const c=center();return{x:c.x,y:c.y-m*Rc()}}
+const rdist=(x,y)=>{const c=center();return Math.hypot(x-c.x,y-c.y)};
+// 저압 쪽을 가리키는 단위벡터
+function nLow(x,y){const m=curv();if(!m)return[0,1];const c=center();let dx=c.x-x,dy=c.y-y;const r=Math.hypot(dx,dy)||1;return[m*dx/r,m*dy/r]}
+function forcesAt(x,y,u,v){
+  const F=fcor(),s=S.hemi,g=Gf(),n=nLow(x,y);
+  const pg=[g*n[0],g*n[1]],co=[s*F*v,-s*F*u],fr=[-S.k*u,-S.k*v];let ce=[0,0];
+  if(curv()){const sp=Math.hypot(u,v);if(sp>1e-6){const c=center();let px=-v/sp,py=u/sp;if(px*(x-c.x)+py*(y-c.y)<0){px=-px;py=-py}const m=sp*sp/(Math.max(rdist(x,y),1)*1000);ce=[m*px,m*py]}}
+  const real=[pg[0]+co[0]+fr[0],pg[1]+co[1]+fr[1]];
+  return{pg,co,fr,ce,real,net:[real[0]+ce[0],real[1]+ce[1]]};
+}
+function eqAt(x,y){
+  const F=fcor(),K=S.k,g=Gf(),det=F*F+K*K,n=nLow(x,y),t=[n[1],-n[0]];
+  let u=S.hemi*F*g/det*t[0]+K*g/det*n[0],v=S.hemi*F*g/det*t[1]+K*g/det*n[1];
+  if(!curv())return{u,v,ok:true};
+  const res=(a,b)=>forcesAt(x,y,a,b).net;
+  for(let i=0;i<40;i++){
+    const r0=res(u,v),h=1e-3,ru=res(u+h,v),rv=res(u,v+h);
+    const a=(ru[0]-r0[0])/h,b=(rv[0]-r0[0])/h,c=(ru[1]-r0[1])/h,d=(rv[1]-r0[1])/h,D=a*d-b*c;
+    if(!isFinite(D)||Math.abs(D)<1e-14)break;
+    let du=-(d*r0[0]-b*r0[1])/D,dv=-(-c*r0[0]+a*r0[1])/D;const L=Math.hypot(du,dv);
+    if(L>3){du*=3/L;dv*=3/L}u+=du;v+=dv;if(L<1e-5)break;
+  }
+  const r=forcesAt(x,y,u,v).net,sp=Math.hypot(u,v);
+  const ok=Math.hypot(r[0],r[1])<g*2e-3&&sp<250&&!(curv()<0&&sp>F*rdist(x,y)*1000/2*1.001);
+  return{u,v,ok};
+}
+function deriv(q){const a=forcesAt(q[0],q[1],q[2],q[3]).real;return[q[2]/1000,q[3]/1000,a[0],a[1]]}
+function rk(q,h){const k1=deriv(q),k2=deriv(q.map((z,i)=>z+k1[i]*h/2)),k3=deriv(q.map((z,i)=>z+k2[i]*h/2)),k4=deriv(q.map((z,i)=>z+k3[i]*h));return q.map((z,i)=>z+h/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]))}
+const spawn=p=>{p.x=Math.random()*S.vw;p.y=Math.random()*mapH;p.e=null};
+function step(dt){
+  const m=curv(),n=Math.max(1,Math.round(dt/60)),h=dt/n;
+  for(let i=0;i<n;i++){
+    [P.x,P.y,P.u,P.v]=rk([P.x,P.y,P.u,P.v],h);P.t+=h;
+    if(m){if(P.x<0||P.x>S.vw||P.y<0||P.y>mapH||rdist(P.x,P.y)<20){restart();return}}
+    else{let b=false;if(P.x<0){P.x+=S.vw;b=true}if(P.x>=S.vw){P.x-=S.vw;b=true}if(P.y<0){P.y+=mapH;b=true}if(P.y>=mapH){P.y-=mapH;b=true}if(b)trail.push(null)}
+  }
+  trail.push([P.x,P.y]);if(trail.length>3000)trail.splice(0,trail.length-3000);
+  if(S.tr)for(const p of tracers){const e=p.e;if(!e||!e.ok){if(m&&e)spawn(p);continue}
+    p.x+=e.u*dt/1000;p.y+=e.v*dt/1000;
+    if(!m){p.x=(p.x+S.vw)%S.vw;p.y=(p.y+mapH)%mapH}else if(p.x<0||p.x>S.vw||p.y<0||p.y>mapH||rdist(p.x,p.y)<15)spawn(p)}
+}
+function place(){const a=anchor();P.x=a.x;P.y=a.y;P.t=0;trail=[]}
+function rest(){S.start='rest';place();P.u=0;P.v=0}
+function eqStart(){S.start='eq';place();const e=eqAt(P.x,P.y);P.u=e.ok?e.u:0;P.v=e.ok?e.v:0}
+const restart=()=>S.start==='eq'?eqStart():rest();
+
+const mc=$('map'),dc=$('dia');
+let lastView='';
+function layout(){
+  const r=mc.getBoundingClientRect();if(!r.width||!r.height)return;
+  const m=curv();S.vw=m?Math.min(5000,Math.max(2000,2.5*Rc()*r.width/r.height)):2000;mapH=r.height*S.vw/r.width;
+  const key=S.vw.toFixed(0)+'|'+mapH.toFixed(0)+'|'+S.c;
+  if(key!==lastView){lastView=key;tracers.forEach(spawn);restart()}
+}
+function setup(c){const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=Math.round(r.width*dpr);c.height=Math.round(r.height*dpr);const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);return[x,r.width,r.height]}
+let C={};
+const probe=document.createElement('span');probe.style.display='none';document.body.appendChild(probe);
+function css(){for(const k of['bg','panel','ink','mute','line','iso','low','high','pgf','cor','fr','wind','vg','net','cen']){probe.style.color='var(--'+k+')';C[k]=getComputedStyle(probe).color}}
+function arrow(x,X,Y,dx,dy,col,w,dash,lab,perp){
+  const L=Math.hypot(dx,dy);if(L<2)return;
+  x.save();x.strokeStyle=col;x.fillStyle=col;x.lineWidth=w;x.lineCap='round';if(dash)x.setLineDash([6,5]);
+  const ux=dx/L,uy=dy/L,hl=Math.min(12+w,L*0.5);
+  x.beginPath();x.moveTo(X,Y);x.lineTo(X+dx-ux*hl*0.8,Y+dy-uy*hl*0.8);x.stroke();x.setLineDash([]);
+  x.beginPath();x.moveTo(X+dx,Y+dy);x.lineTo(X+dx-ux*hl-uy*hl*0.45,Y+dy-uy*hl+ux*hl*0.45);x.lineTo(X+dx-ux*hl+uy*hl*0.45,Y+dy-uy*hl-ux*hl*0.45);x.closePath();x.fill();
+  if(lab){x.font='600 13px "Noto Sans KR",sans-serif';const tw=x.measureText(lab).width;let tx=X+dx+ux*14,ty=Y+dy+uy*14;
+    if(perp){let nx=-uy,ny=ux;if(Math.abs(nx)>=0.5?nx<0:ny<0){nx=-nx;ny=-ny}tx=X+dx+nx*perp;ty=Y+dy+ny*perp;if(Math.abs(nx)<0.5)tx-=tw/2}else tx=tx-tw/2+ux*tw/2;const cw=x.canvas.width/(devicePixelRatio||1),ch=x.canvas.height/(devicePixelRatio||1);tx=Math.max(6,Math.min(cw-tw-8,tx));ty=Math.max(12,Math.min(ch-12,ty));
+    x.fillStyle=C.panel;x.globalAlpha=.88;x.fillRect(tx-4,ty-10,tw+8,20);x.globalAlpha=1;x.fillStyle=col;x.textBaseline='middle';x.fillText(lab,tx,ty)}
+  x.restore();
+}
+function drawMap(){
+  const[x,W,H]=setup(mc);const sc=W/S.vw,m=curv(),X=k=>k*sc,Y=k=>H-k*sc,c=center(),a=anchor();
+  let g;
+  if(!m){g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,C.low);g.addColorStop(1,C.high)}
+  else{const far=Math.max(...[[0,0],[W,0],[0,H],[W,H]].map(q=>Math.hypot(q[0]-X(c.x),q[1]-Y(c.y))));g=x.createRadialGradient(X(c.x),Y(c.y),0,X(c.x),Y(c.y),far);g.addColorStop(0,m>0?C.low:C.high);g.addColorStop(1,m>0?C.high:C.low)}
+  x.fillStyle=g;x.fillRect(0,0,W,H);
+  x.font='500 12px "Noto Sans KR",sans-serif';x.textBaseline='middle';
+  const lab=(t,px,py)=>{const tw=x.measureText(t).width;x.fillStyle=C.panel;x.fillRect(px-5,py-9,tw+10,18);x.fillStyle=C.iso;x.fillText(t,px,py)};
+  x.strokeStyle=C.iso;x.lineWidth=1.6;
+  if(!m){for(let j=-40;j<=40;j++){const yk=a.y+j*S.d;if(yk<0||yk>mapH)continue;const py=Y(yk);x.beginPath();x.moveTo(0,py);x.lineTo(W,py);x.stroke();lab((1012-4*j)+' hPa',13,py)}
+    x.font='800 22px "Noto Sans KR",sans-serif';x.textAlign='right';x.fillStyle=C.cor;x.fillText('L  저압',W-14,20);x.fillStyle=C.pgf;x.fillText('H  고압',W-14,H-18);x.textAlign='left'}
+  else{
+    const R=Rc(),cs=[[0,0],[S.vw,0],[0,mapH],[S.vw,mapH]],far=Math.max(...cs.map(q=>Math.hypot(q[0]-c.x,q[1]-c.y)));
+    const nx=Math.max(0,-c.x,c.x-S.vw),ny=Math.max(0,-c.y,c.y-mapH),near=Math.hypot(nx,ny);
+    const labs=[],boxes=[];
+    for(let j=Math.floor(-R/S.d)+1;j<=Math.floor((far-R)/S.d);j++){const r=R+j*S.d;if(r<near||r<=0)continue;
+      x.beginPath();x.arc(X(c.x),Y(c.y),r*sc,0,7);x.stroke();
+      const t=(1012+m*4*j)+' hPa',xl=18/sc,dx=xl-c.x;let ly=null,lx=13;
+      if(r>Math.abs(dx)){const dy=Math.sqrt(r*r-dx*dx);for(const yy of[c.y-m*dy,c.y+m*dy])if(yy>12/sc&&yy<mapH-12/sc){ly=yy;break}}
+      else if(r*sc>70&&c.x-r>0&&c.y>0&&c.y<mapH){ly=c.y;lx=X(c.x-r)+4}
+      if(ly!==null){const tw=x.measureText(t).width,bx=[lx-6,Y(ly)-10,lx+tw+6,Y(ly)+10];if(!boxes.some(q=>bx[0]<q[2]&&bx[2]>q[0]&&bx[1]<q[3]&&bx[3]>q[1])){boxes.push(bx);labs.push([t,lx,Y(ly)])}}}
+    labs.forEach(l=>lab(...l));
+    const cx=X(c.x),cy=Y(c.y);x.font='800 26px "Noto Sans KR",sans-serif';x.textAlign='center';x.fillStyle=m>0?C.cor:C.pgf;
+    if(cy>14&&cy<H-14){x.fillText(m>0?'L':'H',cx,cy);x.font='600 12px "Noto Sans KR",sans-serif';x.fillText(m>0?'저기압 중심':'고기압 중심',cx,cy+22)}
+    else{x.font='700 14px "Noto Sans KR",sans-serif';const t=(m>0?'↑ 저기압 중심':'↓ 고기압 중심')+' (곡률 반경 '+Math.round(R)+' km)';const yy=cy<=14?18:H-16;const tw=x.measureText(t).width;x.fillStyle=C.panel;x.fillRect(cx-tw/2-6,yy-11,tw+12,22);x.fillStyle=m>0?C.cor:C.pgf;x.textBaseline='middle';x.fillText(t,cx,yy)}
+    x.textAlign='left';
+  }
+  if(S.tr){x.strokeStyle=C.mute;x.globalAlpha=.55;x.lineWidth=1.5;x.beginPath();
+    for(const p of tracers){const e=eqAt(p.x,p.y);p.e=e;if(!e.ok)continue;const sp=Math.hypot(e.u,e.v);if(sp<0.05)continue;const px=X(p.x),py=Y(p.y);x.moveTo(px,py);x.lineTo(px-e.u/sp*9,py+e.v/sp*9)}
+    x.stroke();x.globalAlpha=1}
+  if(S.tl&&trail.length>1){x.strokeStyle=C.wind;x.lineWidth=2;x.globalAlpha=.7;x.beginPath();let pen=false;
+    for(const q of trail){if(!q){pen=false;continue}const px=X(q[0]),py=Y(q[1]);pen?x.lineTo(px,py):x.moveTo(px,py);pen=true}x.stroke();x.globalAlpha=1}
+  const px=X(P.x),py=Y(P.y),kk=Math.min(1,W/700),fs=60/1.11e-3*kk,vs=3.2*kk,f=forcesAt(P.x,P.y,P.u,P.v),n=nLow(P.x,P.y),t=[n[1],-n[0]],vg=Gf()/fcor();
+  arrow(x,px,py,S.hemi*vg*t[0]*vs,-S.hemi*vg*t[1]*vs,C.vg,2,true);
+  for(const[w,col]of[[f.pg,C.pgf],[f.co,C.cor],[f.fr,C.fr]])arrow(x,px,py,w[0]*fs,-w[1]*fs,col,3);
+  if(m&&Math.hypot(...f.ce)>0){const dt=(a,b)=>(a[0]*b[0]+a[1]*b[1])/((Math.hypot(...a)*Math.hypot(...b))||1),b=dt(f.ce,f.co)>=dt(f.ce,f.pg)?f.co:f.pg;arrow(x,px+b[0]*fs,py-b[1]*fs,f.ce[0]*fs,-f.ce[1]*fs,C.cen,3)}
+  arrow(x,px,py,P.u*vs,-P.v*vs,C.wind,4.5);
+  x.fillStyle=C.ink;x.beginPath();x.arc(px,py,6,0,7);x.fill();x.strokeStyle=C.panel;x.lineWidth=2;x.stroke();
+}
+function drawDia(){
+  const[x,W,H]=setup(dc);x.clearRect(0,0,W,H);
+  const m=curv(),cx=W/2,cy=72+(H-92)/2,R=Math.min(W*0.36,(H-130)*0.46),fs=R/2.3e-3,vs=R/32,F=fcor(),g=Gf(),vg=g/F;
+  let pos,vel,ok=true;
+  if(S.dm==='eq'){pos=anchor();vel=eqAt(pos.x,pos.y);ok=vel.ok}else{pos={x:P.x,y:P.y};vel={u:P.u,v:P.v}}
+  const n=nLow(pos.x,pos.y),t=[n[1],-n[0]],L=w=>[w[0]*t[0]+w[1]*t[1],w[0]*n[0]+w[1]*n[1]];
+  // 등압선 (저압 쪽이 위)
+  const pk=R/400,dp=S.d*pk;x.strokeStyle=C.line;x.lineWidth=1.2;x.font='600 12px "Noto Sans KR",sans-serif';x.fillStyle=C.mute;x.textBaseline='middle';
+  for(const o of[-1,0,1]){
+    if(!m){const y=cy+o*dp;x.beginPath();x.moveTo(16,y);x.lineTo(W-16,y);x.stroke();if(o)x.fillText(o<0?'저압 쪽':'고압 쪽',16,y+(o<0?-10:12))}
+    else{const Rp=Rc()*pk,ccy=cy-m*Rp,rad=Rp+m*o*dp;if(rad<=0)continue;x.beginPath();x.arc(cx,ccy,rad,0,7);x.stroke();
+      const dx=36-cx;if(o&&rad>Math.abs(dx)){const yl=ccy+m*Math.sqrt(rad*rad-dx*dx);if(yl>60&&yl<H-30)x.fillText(o<0?'저압 쪽':'고압 쪽',16,yl+(o<0?-10:12))}}
+  }
+  if(m){const ccy=cy-m*Rc()*pk;if(ccy>60&&ccy<H-20){x.font='800 18px "Noto Sans KR",sans-serif';x.fillStyle=m>0?C.cor:C.pgf;x.globalAlpha=.6;x.textAlign='center';x.fillText(m>0?'L':'H',cx,ccy);x.textAlign='left';x.globalAlpha=1}}
+  const f=forcesAt(pos.x,pos.y,vel.u,vel.v),lv=L([vel.u,vel.v]),D=(w,col,wd,dash,lab,sc)=>{const q=L(w);arrow(x,cx,cy,q[0]*(sc||fs),-q[1]*(sc||fs),col,wd,dash,lab)};
+  const vgv=[S.hemi*vg,0],same=Math.hypot(lv[0]-vgv[0],lv[1])<0.03*vg;
+  arrow(x,cx,cy,vgv[0]*vs,0,C.vg,2,true,!ok||!same?'지균풍 Vg':'',Math.abs(Math.atan2(lv[1],S.hemi*lv[0]))<0.15?16:0);
+  if(!ok){D(f.pg,C.pgf,3.5,false,'기압경도력');x.font='700 14px "Noto Sans KR",sans-serif';x.fillStyle=C.pgf;x.textAlign='center';x.fillText('이 조건에서는 평형 바람이 존재하지 않습니다',cx,H-40);x.textAlign='left';return}
+  const oth=[f.co[0]+f.fr[0]+f.ce[0],f.co[1]+f.fr[1]+f.ce[1]],names=['전향력'];if(S.k>0)names.push('마찰력');if(m)names.push('원심력');
+  if(names.length>1&&!(m&&S.k===0))D(oth,C.net,2,true,names.join('+'));
+  const pgL=L(f.pg),coL=L(f.co),ceL=L(f.ce),cs=(a,b)=>(a[0]*b[0]+a[1]*b[1])/((Math.hypot(...a)*Math.hypot(...b))||1),onCo=cs(ceL,coL)>=cs(ceL,pgL);
+  arrow(x,cx,cy,pgL[0]*fs,-pgL[1]*fs,C.pgf,3.5,false,'기압경도력',m&&!onCo?16:0);arrow(x,cx,cy,coL[0]*fs,-coL[1]*fs,C.cor,3.5,false,'전향력',m&&onCo?16:0);
+  if(m){const b=onCo?coL:pgL;arrow(x,cx+b[0]*fs,cy-b[1]*fs,ceL[0]*fs,-ceL[1]*fs,C.cen,3.5,false,'원심력')}if(S.k>0)D(f.fr,C.fr,3.5,false,'마찰력');
+  arrow(x,cx,cy,lv[0]*vs,-lv[1]*vs,C.wind,5,false,same&&S.dm==='eq'?'바람 V = Vg':'바람 V');
+  const nm=Math.hypot(f.net[0],f.net[1]);if(S.dm!=='eq'&&nm*fs>6)D(f.net,C.ink,2,false,'알짜힘');
+  const sp=Math.hypot(lv[0],lv[1]);
+  if(sp>0.3){const a=Math.atan2(-lv[1],lv[0]),b=S.hemi>0?0:Math.PI;x.strokeStyle=C.wind;x.lineWidth=1.5;x.beginPath();
+    const r=Math.min(R*0.3,sp*vs*0.7);if(S.hemi>0)x.arc(cx,cy,r,a,b);else x.arc(cx,cy,r,b,a);x.stroke();
+    const al=Math.abs(Math.atan2(lv[1],S.hemi*lv[0]))*180/Math.PI;if(al>3){const mm=(a+b)/2;x.fillStyle=C.wind;x.font='700 13px "Noto Sans KR",sans-serif';x.fillText('α',cx+Math.cos(mm)*(r+10)-4,cy+Math.sin(mm)*(r+10))}
+    const ux=lv[0]/sp,uy=-lv[1]/sp,cxu=-S.hemi*uy,cyu=S.hemi*ux,q=10;
+    x.strokeStyle=C.mute;x.lineWidth=1;x.beginPath();x.moveTo(cx+ux*q,cy+uy*q);x.lineTo(cx+ux*q+cxu*q,cy+uy*q+cyu*q);x.lineTo(cx+cxu*q,cy+cyu*q);x.stroke()}
+  x.fillStyle=C.ink;x.beginPath();x.arc(cx,cy,5,0,7);x.fill();
+  x.font='500 12px "Noto Sans KR",sans-serif';x.fillStyle=C.mute;x.textAlign='right';x.fillText('화살표 길이 = 실제 크기 (고정 축척)',W-14,H-14);x.textAlign='left';
+}
+const ang=(u,v,x0,y0)=>{const n=nLow(x0,y0),t=[n[1],-n[0]];return Math.atan2(u*n[0]+v*n[1],S.hemi*(u*t[0]+v*t[1]))*180/Math.PI};
+function readout(){
+  const F=fcor(),g=Gf(),vg=g/F,m=curv(),a=anchor(),e=eqAt(a.x,a.y),ve=Math.hypot(e.u,e.v),sp=Math.hypot(P.u,P.v);
+  $('co').textContent=m?(m>0?'저기압성':'고기압성')+' · 곡률 반경 '+Math.round(Rc())+' km':'직선';
+  $('ko').textContent=(S.k*1e4).toFixed(2)+' ×10⁻⁴ s⁻¹';$('kr').textContent='k / f = '+(S.k/F).toFixed(2);
+  $('do').textContent=S.d+' km';$('lato').textContent=S.lat+'°';$('spo').textContent=S.spm+' 분/프레임';
+  $('fo').textContent='전향력 계수 f = '+(F*1e4).toFixed(2)+' ×10⁻⁴ s⁻¹';
+  $('r-sh').textContent=m?(m>0?'저기압성, R = ':'고기압성, R = ')+Math.round(Rc())+' km':'직선';
+  $('r-g').textContent=(g*1e3).toFixed(2)+' ×10⁻³ m/s²';
+  $('r-vg').textContent=vg.toFixed(1)+' m/s';
+  $('r-ve').textContent=e.ok?ve.toFixed(1)+' m/s':'존재하지 않음';
+  $('r-ra').textContent=e.ok?(ve/vg).toFixed(2):'–';
+  $('r-ce').textContent=!m?'0 (직선)':e.ok?(ve*ve/(Rc()*1000)*1e3).toFixed(2)+' ×10⁻³ m/s²':'–';
+  $('r-ae').textContent=e.ok?ang(e.u,e.v,a.x,a.y).toFixed(1)+'°':'–';
+  $('r-v').textContent=sp.toFixed(1)+' m/s';
+  $('r-a').textContent=sp<0.3?'–':ang(P.u,P.v,P.x,P.y).toFixed(1)+'°';
+  $('r-t').textContent=(P.t/3600).toFixed(1)+' 시간';
+  const nm=Math.hypot(...forcesAt(P.x,P.y,P.u,P.v).net)/g,st=$('st');st.classList.toggle('warn',!e.ok);
+  if(!e.ok)st.textContent='고기압 중심 가까이에서 기압경도력이 너무 커서(G > f²R/4) 평형을 이루는 경도풍이 없습니다. 등압선 간격을 넓히거나 곡률을 줄여 보세요.';
+  else if(nm<(m?0.05:0.02)){
+    if(!m)st.textContent=S.k===0?'평형: 기압경도력 = 전향력 → 바람이 등압선과 나란한 지균풍':'평형: 기압경도력 = 전향력 + 마찰력 → 저기압 쪽으로 비스듬한 지상풍';
+    else if(S.k===0)st.textContent=m>0?'평형: 기압경도력 = 전향력 + 원심력 → 등압선을 따라 도는 저기압성 경도풍 (V < Vg)':'평형: 전향력 = 기압경도력 + 원심력 → 등압선을 따라 도는 고기압성 경도풍 (V > Vg)';
+    else st.textContent=m>0?'평형: 네 힘의 합 = 0 → 바람이 저기압 중심 쪽으로 불어 들어감 (수렴)':'평형: 네 힘의 합 = 0 → 바람이 고기압 바깥쪽으로 불어 나감 (발산)';
+  }else st.textContent='평형에 도달하는 중 — 알짜힘이 남아 있어 풍속과 풍향이 변하고 있습니다';
+  let fm;
+  if(!m)fm='평형 조건 <b>기압경도력 + 전향력 + 마찰력 = 0</b><br>V = Vg · f / √(f² + k²), &nbsp;tan α = k / f';
+  else if(S.k===0)fm=m>0?'저기압 경도풍 <b>기압경도력 = 전향력 + 원심력</b><br>V²/R + fV = G &nbsp;→&nbsp; V = (−fR + √(f²R² + 4GR)) / 2':'고기압 경도풍 <b>전향력 = 기압경도력 + 원심력</b><br>fV − V²/R = G &nbsp;→&nbsp; V = (fR − √(f²R² − 4GR)) / 2, &nbsp;조건 G ≤ f²R/4';
+  else fm='평형 조건 <b>기압경도력 + 전향력 + 원심력 + 마찰력 = 0</b><br>원심력 = V²/R (곡률 중심 바깥쪽), 마찰력 = −kV';
+  $('fm').innerHTML=fm;
+}
+function frame(){layout();if(S.run)step(S.spm*60);css();drawMap();drawDia();readout();requestAnimationFrame(frame)}
+
+const bind=(id,fn)=>$(id).addEventListener('input',e=>fn(+e.target.value));
+bind('k',v=>S.k=v*1e-4);bind('d',v=>S.d=v);bind('lat',v=>S.lat=v);bind('sp',v=>S.spm=v);bind('c',v=>S.c=v);
+document.querySelectorAll('[data-c]').forEach(b=>b.addEventListener('click',()=>{S.c=+b.dataset.c;$('c').value=S.c}));
+document.querySelectorAll('[data-r]').forEach(b=>b.addEventListener('click',()=>{S.k=+b.dataset.r*fcor();$('k').value=(S.k*1e4).toFixed(2);if(S.k===0)eqStart()}));
+const hemi=h=>{S.hemi=h;$('nh').classList.toggle('on',h>0);$('sh').classList.toggle('on',h<0);restart()};
+$('nh').addEventListener('click',()=>hemi(1));$('sh').addEventListener('click',()=>hemi(-1));
+$('tr').addEventListener('change',e=>S.tr=e.target.checked);
+$('tl').addEventListener('change',e=>{S.tl=e.target.checked;trail=[]});
+const dm=v=>{S.dm=v;$('dm-eq').classList.toggle('on',v==='eq');$('dm-now').classList.toggle('on',v!=='eq')};
+$('dm-eq').addEventListener('click',()=>dm('eq'));$('dm-now').addEventListener('click',()=>dm('now'));
+$('rest').addEventListener('click',rest);$('eqb').addEventListener('click',eqStart);
+const pp=()=>$('pp').textContent=S.run?'일시정지':'재생';
+$('pp').addEventListener('click',()=>{S.run=!S.run;pp()});pp();
+tracers=Array.from({length:180},()=>({x:0,y:0,e:null}));
+css();layout();frame();
+}
+</script>
+</body>
+</html>
